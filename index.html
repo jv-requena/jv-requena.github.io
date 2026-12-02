@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — index.html
-  Versão 0.2 (02/12/2026)
+  Versão 0.3 (02/12/2026)
   As telas moram aqui. O Apps Script é só o "motor": recebe pedidos (fetch) e responde em JSON.
   Sem login Google no caminho, então funciona em celular logado em qualquer conta.
   Telas: abrindo -> PIN (só na primeira vez no aparelho) -> início -> falar -> conferir -> pronto.
   Arquivos que acompanham: fundo.jpg, mascote.jpg, manifest.json, icon-192.png, icon-512.png.
-  Histórico: 0.1 casca que abria o Apps Script num iframe (falhava em celular logado no Google).
+  Mudanças da 0.3: início com 3 botões (Falar, Foto, Digitar); Falar usa o reconhecimento de voz
+  do Chrome (cai no teclado se não houver); Foto é reduzida no celular, guardada no Drive e lida pelo Gemini.
+  Histórico: 0.2 telas na casca + motor por fetch; 0.1 casca que abria o Apps Script num iframe (falhava em celular logado no Google).
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#1f3b57">
@@ -78,6 +80,18 @@
   .dica { font-size: 15px; color: #5b6f80; margin: 8px 0 0; }
   .link { margin-top: 24px; font-size: 15px; color: #5b6f80; text-decoration: underline; background: none; border: 0; }
   .ok { font-size: 64px; color: #2e7d32; margin: 0; }
+
+  /* Início: 3 botões grandes */
+  .tres { display: flex; gap: 10px; margin-top: 8px; }
+  .tres button { flex: 1; padding: 18px 4px 14px; border: 0; border-radius: 16px; background: #1f3b57; color: #fff;
+                 font-size: 16px; font-weight: bold; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .tres button .ico { font-size: 34px; line-height: 1; }
+  .tres button:disabled { background: #9fb0bf; }
+
+  /* Ouvindo / lendo */
+  .bolha { width: 140px; height: 140px; border-radius: 50%; margin: 0 auto; background: #1f3b57; color: #fff;
+           display: flex; align-items: center; justify-content: center; font-size: 64px; animation: pulsar 1.2s infinite; }
+  @keyframes pulsar { 0% { box-shadow: 0 0 0 0 rgba(31,59,87,.45); } 70% { box-shadow: 0 0 0 26px rgba(31,59,87,0); } 100% { box-shadow: 0 0 0 0 rgba(31,59,87,0); } }
 </style>
 </head>
 <body>
@@ -108,7 +122,12 @@
     <div><img class="mascote" alt=""></div>
     <h1 id="ola">Olá!</h1>
     <p class="sub">Tudo sob controle.</p>
-    <button id="btnLancar" class="principal" disabled onclick="irParaFalar()">Carregando…</button>
+    <div class="tres">
+      <button id="btnFalar"   disabled onclick="ouvir()"><span class="ico">🎤</span>Falar</button>
+      <button id="btnFoto"    disabled onclick="document.getElementById('arqFoto').click()"><span class="ico">📷</span>Foto</button>
+      <button id="btnDigitar" disabled onclick="irParaFalar()"><span class="ico">⌨️</span>Digitar</button>
+    </div>
+    <input id="arqFoto" type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoEscolhida(this)">
     <div id="msgInicio" class="msg"></div>
     <button class="link" onclick="sair()">Sair deste celular</button>
   </div>
@@ -120,6 +139,21 @@
     <p class="dica">Ex.: <b>mercado 180 casa cartão do zé</b></p>
     <button class="principal" onclick="continuar()">Continuar</button>
     <button class="link" onclick="mostrar('telaInicio')">Voltar</button>
+  </div>
+
+  <!-- Tela 4b: ouvindo -->
+  <div id="telaOuvindo" class="tela centro">
+    <div class="bolha">🎤</div>
+    <h2 style="margin-top:28px">Pode falar…</h2>
+    <p class="sub">Ex.: mercado 180 casa cartão do zé</p>
+    <button class="secundario" onclick="pararDeOuvir()">Cancelar</button>
+  </div>
+
+  <!-- Tela 4c: lendo a foto -->
+  <div id="telaLendo" class="tela centro">
+    <div class="bolha">📷</div>
+    <h2 style="margin-top:28px">Lendo a foto…</h2>
+    <p class="sub">Leva alguns segundos.</p>
   </div>
 
   <!-- Tela 5: conferir -->
@@ -148,7 +182,7 @@
 
     <button id="btnGravar" class="principal" onclick="gravar()" disabled>Gravar</button>
     <div id="msgConferir" class="msg"></div>
-    <button class="link" onclick="mostrar('telaFalar')">Voltar</button>
+    <button class="link" onclick="mostrar('telaInicio')">Voltar</button>
   </div>
 
   <!-- Tela 6: pronto -->
@@ -156,8 +190,7 @@
     <p class="ok">✓</p>
     <h1>Gravado</h1>
     <p id="resumo" class="sub"></p>
-    <button class="principal" onclick="irParaFalar()">Lançar outro</button>
-    <button class="secundario" onclick="mostrar('telaInicio')">Início</button>
+    <button class="principal" onclick="mostrar('telaInicio')">Lançar outro</button>
   </div>
 
 <script>
@@ -183,6 +216,7 @@
   let LISTAS = null;                 // etiquetas, contas, categorias, tipos, ultimaConta
   let escolha = { etiqueta: '', conta: '' };
   let origemAtual = 'Voz';
+  let fotoAtual = '';
 
   // ---------- Navegação ----------
   function mostrar(id) {
@@ -244,16 +278,99 @@
   }
 
   // ---------- Carregar listas da planilha ----------
+  function botoesInicio(ligar) {
+    ['btnFalar', 'btnFoto', 'btnDigitar'].forEach(function (id) { document.getElementById(id).disabled = !ligar; });
+  }
+
   function carregar() {
-    const btn = document.getElementById('btnLancar');
     const msg = document.getElementById('msgInicio');
-    btn.disabled = true; btn.textContent = 'Carregando…'; msg.textContent = '';
+    botoesInicio(false); msg.textContent = 'Carregando…';
     api('listas', { codigo: lerCodigo() })
       .then(function (r) {
-        if (r && r.ok) { LISTAS = r; btn.disabled = false; btn.textContent = 'Lançar'; }
-        else { btn.textContent = 'Lançar'; msg.textContent = (r && r.msg) || 'Erro ao carregar.'; }
+        if (r && r.ok) { LISTAS = r; botoesInicio(true); msg.textContent = ''; }
+        else { msg.textContent = (r && r.msg) || 'Erro ao carregar.'; }
       })
-      .catch(function () { btn.textContent = 'Lançar'; msg.textContent = 'Sem conexão. Feche e abra de novo.'; });
+      .catch(function () { msg.textContent = 'Sem conexão. Feche e abra de novo.'; });
+  }
+
+  // ---------- Falar (reconhecimento de voz do Chrome) ----------
+  let reconhecedor = null;
+
+  function ouvir() {
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R) { irParaFalar(); return; }            // sem suporte: usa o microfone do teclado
+    try {
+      reconhecedor = new R();
+      reconhecedor.lang = 'pt-BR';
+      reconhecedor.interimResults = false;
+      reconhecedor.maxAlternatives = 1;
+      let ouviu = false;
+      reconhecedor.onresult = function (ev) {
+        ouviu = true;
+        const frase = ev.results[0][0].transcript || '';
+        origemAtual = 'Voz'; fotoAtual = '';
+        preencherConferencia(entenderFrase(frase), frase);
+        mostrar('telaConferir');
+      };
+      reconhecedor.onerror = function () { if (!ouviu) irParaFalar(); };
+      reconhecedor.onend = function () {
+        if (!ouviu && document.getElementById('telaOuvindo').classList.contains('ativa')) irParaFalar();
+      };
+      mostrar('telaOuvindo');
+      reconhecedor.start();
+    } catch (e) { irParaFalar(); }
+  }
+
+  function pararDeOuvir() {
+    try { if (reconhecedor) { reconhecedor.onend = null; reconhecedor.abort(); } } catch (e) {}
+    mostrar('telaInicio');
+  }
+
+  // ---------- Foto ----------
+  // Reduz a foto no celular (lado maior 1280 px, JPEG) para subir rápido
+  function reduzirFoto(arquivo) {
+    return new Promise(function (ok, falha) {
+      const img = new Image();
+      const url = URL.createObjectURL(arquivo);
+      img.onload = function () {
+        const max = 1280;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (w > h && w > max) { h = Math.round(h * max / w); w = max; }
+        else if (h >= w && h > max) { w = Math.round(w * max / h); h = max; }
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', 0.75).split(',')[1]);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); falha(new Error('imagem')); };
+      img.src = url;
+    });
+  }
+
+  function fotoEscolhida(input) {
+    const arq = input.files && input.files[0];
+    input.value = '';
+    if (!arq) return;
+    mostrar('telaLendo');
+    reduzirFoto(arq)
+      .then(function (b64) { return api('foto', { codigo: lerCodigo(), imagem: b64 }); })
+      .then(function (r) {
+        if (!r || !r.ok) { mostrar('telaInicio'); document.getElementById('msgInicio').textContent = (r && r.msg) || 'Não deu certo.'; return; }
+        origemAtual = 'Foto'; fotoAtual = r.foto || '';
+        const l = r.lido || {};
+        const base = {
+          valor: Number(l.total) || 0,
+          conta: LISTAS.ultimaConta || '',
+          etiqueta: '',                               // sem chute: obriga um toque
+          categoria: l.categoria || 'Outros',
+          tipo: l.tipo || 'Saída',
+          data: l.data || hojeMais(0)
+        };
+        preencherConferencia(base, l.loja || '');
+        if (r.aviso) document.getElementById('msgConferir').textContent = r.aviso;
+        mostrar('telaConferir');
+      })
+      .catch(function () { mostrar('telaInicio'); document.getElementById('msgInicio').textContent = 'Sem conexão. Tente de novo.'; });
   }
 
   // ---------- Falar ----------
@@ -265,7 +382,7 @@
 
   function continuar() {
     const frase = document.getElementById('frase').value.trim();
-    origemAtual = frase ? 'Voz' : 'Manual';
+    origemAtual = 'Manual'; fotoAtual = '';
     preencherConferencia(entenderFrase(frase), frase);
     mostrar('telaConferir');
   }
@@ -404,7 +521,8 @@
       categoria: document.getElementById('cCategoria').value,
       tipo: document.getElementById('cTipo').value,
       data: document.getElementById('cData').value,
-      origem: origemAtual
+      origem: origemAtual,
+      foto: fotoAtual
     };
     btn.disabled = true; btn.textContent = 'Gravando…'; msg.textContent = '';
     api('gravar', { codigo: lerCodigo(), dados: d })
