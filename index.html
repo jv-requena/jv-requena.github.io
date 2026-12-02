@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — index.html
-  Versão 0.3 (02/12/2026)
+  Versão 0.4 (02/12/2026)
   As telas moram aqui. O Apps Script é só o "motor": recebe pedidos (fetch) e responde em JSON.
   Sem login Google no caminho, então funciona em celular logado em qualquer conta.
   Telas: abrindo -> PIN (só na primeira vez no aparelho) -> início -> falar -> conferir -> pronto.
   Arquivos que acompanham: fundo.jpg, mascote.jpg, manifest.json, icon-192.png, icon-512.png.
+  Mudanças da 0.4: altura das telas pela área visível de verdade (100dvh), para o cartão de baixo
+  não ficar escondido atrás da barra do Chrome.
   Mudanças da 0.3: início com 3 botões (Falar, Foto, Digitar); Falar usa o reconhecimento de voz
   do Chrome (cai no teclado se não houver); Foto é reduzida no celular, guardada no Drive e lida pelo Gemini.
   Histórico: 0.2 telas na casca + motor por fetch; 0.1 casca que abria o Apps Script num iframe (falhava em celular logado no Google).
@@ -29,7 +31,7 @@
            background-size: cover; background-position: center top; }
   #fundo.escondido { display: none; }
 
-  .tela { display: none; position: relative; z-index: 1; width: 100%; min-height: 100vh; }
+  .tela { display: none; position: relative; z-index: 1; width: 100%; min-height: 100vh; min-height: 100dvh; }
   .tela.ativa { display: flex; }
 
   .tela.comFundo { flex-direction: column; justify-content: flex-end; align-items: center; padding: 16px 16px 28px; }
