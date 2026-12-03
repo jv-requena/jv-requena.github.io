@@ -4,11 +4,14 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — index.html
-  Versão 0.5 (02/12/2026)
+  Versão 0.6 (02/12/2026)
   As telas moram aqui. O Apps Script é só o "motor": recebe pedidos (fetch) e responde em JSON.
   Sem login Google no caminho, então funciona em celular logado em qualquer conta.
   Telas: abrindo -> PIN (só na primeira vez no aparelho) -> início -> falar -> conferir -> pronto.
   Arquivos que acompanham: fundo.jpg, mascote.jpg, manifest.json, icon-192.png, icon-512.png.
+  Mudanças da 0.6: se a foto não for lida (principal e reserva falharam), volta ao início com
+  "Não consegui ler a foto.", desabilita Foto e Galeria até gravar o próximo lançamento, e esse
+  lançamento (por Falar ou Digitar) leva o link da foto.
   Mudanças da 0.5: início com 4 botões em 2x2 (Falar, Foto, Galeria, Digitar); Galeria lança foto
   antiga (se o Gemini não achar a data, usa a data da foto); "reembolso" marca Transferência.
   Mudanças da 0.4: altura das telas pela área visível de verdade (100dvh), para o cartão de baixo
@@ -223,6 +226,7 @@
   let escolha = { etiqueta: '', conta: '' };
   let origemAtual = 'Voz';
   let fotoAtual = '';
+  let fotoPendente = '';   // foto guardada mas não lida: vai junto no próximo lançamento
 
   // ---------- Navegação ----------
   function mostrar(id) {
@@ -287,6 +291,9 @@
   function botoesInicio(ligar) {
     ['btnFalar', 'btnFoto', 'btnGaleria', 'btnDigitar'].forEach(function (id) { document.getElementById(id).disabled = !ligar; });
   }
+  function botoesFoto(ligar) {
+    ['btnFoto', 'btnGaleria'].forEach(function (id) { document.getElementById(id).disabled = !ligar; });
+  }
 
   function carregar() {
     const msg = document.getElementById('msgInicio');
@@ -314,7 +321,7 @@
       reconhecedor.onresult = function (ev) {
         ouviu = true;
         const frase = ev.results[0][0].transcript || '';
-        origemAtual = 'Voz'; fotoAtual = '';
+        origemAtual = 'Voz'; fotoAtual = fotoPendente;
         preencherConferencia(entenderFrase(frase), frase);
         mostrar('telaConferir');
       };
@@ -369,8 +376,16 @@
       .then(function (b64) { return api('foto', { codigo: lerCodigo(), imagem: b64 }); })
       .then(function (r) {
         if (!r || !r.ok) { mostrar('telaInicio'); document.getElementById('msgInicio').textContent = (r && r.msg) || 'Não deu certo.'; return; }
+        if (!r.lido) {
+          // Principal e reserva falharam: volta ao início, sem foto até gravar este lançamento
+          fotoPendente = r.foto || '';
+          botoesFoto(false);
+          mostrar('telaInicio');
+          document.getElementById('msgInicio').textContent = 'Não consegui ler a foto.';
+          return;
+        }
         origemAtual = 'Foto'; fotoAtual = r.foto || '';
-        const l = r.lido || {};
+        const l = r.lido;
         const base = {
           valor: Number(l.total) || 0,
           conta: LISTAS.ultimaConta || '',
@@ -395,7 +410,7 @@
 
   function continuar() {
     const frase = document.getElementById('frase').value.trim();
-    origemAtual = 'Manual'; fotoAtual = '';
+    origemAtual = 'Manual'; fotoAtual = fotoPendente;
     preencherConferencia(entenderFrase(frase), frase);
     mostrar('telaConferir');
   }
@@ -543,6 +558,8 @@
         btn.textContent = 'Gravar';
         if (r && r.ok) {
           LISTAS.ultimaConta = d.conta;
+          fotoPendente = ''; botoesFoto(true);
+          document.getElementById('msgInicio').textContent = '';
           document.getElementById('resumo').textContent =
             'R$ ' + formatarValor(d.valor) + ' · ' + d.etiqueta + ' · ' + d.conta;
           mostrar('telaPronto');
