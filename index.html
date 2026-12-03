@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — index.html
-  Versão 0.6 (02/12/2026)
+  Versão 0.7 (02/12/2026)
   As telas moram aqui. O Apps Script é só o "motor": recebe pedidos (fetch) e responde em JSON.
   Sem login Google no caminho, então funciona em celular logado em qualquer conta.
   Telas: abrindo -> PIN (só na primeira vez no aparelho) -> início -> falar -> conferir -> pronto.
   Arquivos que acompanham: fundo.jpg, mascote.jpg, manifest.json, icon-192.png, icon-512.png.
+  Mudanças da 0.7: entrada pelo nome (Zé/Karina/Sofia) e depois PIN; leitura de foto desiste
+  em 30 s (volta ao início e trava Foto/Galeria); valor falado "58 e 63" ou "58 reais e 63" = 58,63.
   Mudanças da 0.6: se a foto não for lida (principal e reserva falharam), volta ao início com
   "Não consegui ler a foto.", desabilita Foto e Galeria até gravar o próximo lançamento, e esse
   lançamento (por Falar ou Digitar) leva o link da foto.
@@ -117,9 +119,16 @@
   <div id="telaPin" class="tela comFundo">
     <div class="cartao">
       <h1>Sob Controle</h1>
-      <p class="sub">Digite seu PIN</p>
-      <input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
-      <button id="btnEntrar" class="principal" onclick="entrar()">Entrar</button>
+      <div id="blocoNomes">
+        <p class="sub">Quem é você?</p>
+        <div id="listaNomes" class="opcoes grande"></div>
+      </div>
+      <div id="blocoPin" style="display:none">
+        <p id="subPin" class="sub">Digite seu PIN</p>
+        <input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+        <button id="btnEntrar" class="principal" onclick="entrar()">Entrar</button>
+        <button class="link" style="margin-top:12px" onclick="escolherOutro()">Não é você?</button>
+      </div>
       <div id="msgPin" class="msg"></div>
     </div>
   </div>
@@ -208,13 +217,23 @@
   const APP_URL = 'https://script.google.com/macros/s/AKfycby4vdsveUSUvPhZnCTJsxL0mpDzSUqrzzfSrpzb0Nab6bRGiKefDvX1RdMeVTw6swOA/exec';
 
   // Manda um pedido ao motor e devolve a resposta (JSON). Sem login Google.
-  function api(acao, dados) {
+  // limiteSeg (opcional): desiste depois desse tempo (gera erro "tempo")
+  function api(acao, dados, limiteSeg) {
     const corpo = Object.assign({ acao: acao }, dados || {});
-    return fetch(APP_URL, {
+    const opcoes = {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(corpo)
-    }).then(function (r) { return r.json(); });
+    };
+    let relogio = null;
+    if (limiteSeg && window.AbortController) {
+      const ctrl = new AbortController();
+      opcoes.signal = ctrl.signal;
+      relogio = setTimeout(function () { ctrl.abort(); }, limiteSeg * 1000);
+    }
+    return fetch(APP_URL, opcoes)
+      .then(function (r) { if (relogio) clearTimeout(relogio); return r.json(); })
+      .catch(function (e) { if (relogio) clearTimeout(relogio); throw e; });
   }
 
   // ---------- Imagens ----------
@@ -226,7 +245,8 @@
   let escolha = { etiqueta: '', conta: '' };
   let origemAtual = 'Voz';
   let fotoAtual = '';
-  let fotoPendente = '';   // foto guardada mas não lida: vai junto no próximo lançamento
+  let fotoPendente = '';
+  let nomeEscolhido = '';   // foto guardada mas não lida: vai junto no próximo lançamento
 
   // ---------- Navegação ----------
   function mostrar(id) {
@@ -251,7 +271,37 @@
   function irParaPin() {
     document.getElementById('pin').value = '';
     document.getElementById('msgPin').textContent = '';
+    escolherOutro();
     mostrar('telaPin');
+    const lista = document.getElementById('listaNomes');
+    lista.innerHTML = '';
+    api('nomes')
+      .then(function (r) {
+        if (!r || !r.ok) { document.getElementById('msgPin').textContent = 'Erro ao carregar os nomes.'; return; }
+        r.nomes.forEach(function (n) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = n;
+          b.onclick = function () { escolherNome(n); };
+          lista.appendChild(b);
+        });
+      })
+      .catch(function () { document.getElementById('msgPin').textContent = 'Sem conexão. Feche e abra de novo.'; });
+  }
+
+  function escolherNome(n) {
+    nomeEscolhido = n;
+    document.getElementById('subPin').textContent = 'Olá, ' + n + '! Digite seu PIN';
+    document.getElementById('blocoNomes').style.display = 'none';
+    document.getElementById('blocoPin').style.display = 'block';
+    document.getElementById('msgPin').textContent = '';
+    setTimeout(function () { document.getElementById('pin').focus(); }, 100);
+  }
+
+  function escolherOutro() {
+    nomeEscolhido = '';
+    document.getElementById('pin').value = '';
+    document.getElementById('blocoPin').style.display = 'none';
+    document.getElementById('blocoNomes').style.display = 'block';
   }
 
   function iniciar() {
@@ -271,7 +321,7 @@
     const msg = document.getElementById('msgPin');
     if (!pin) { msg.textContent = 'Digite o PIN.'; return; }
     btn.disabled = true; msg.textContent = '';
-    api('entrar', { pin: pin })
+    api('entrar', { pin: pin, nome: nomeEscolhido })
       .then(function (r) {
         btn.disabled = false;
         if (r && r.ok) { guardarCodigo(r.codigo); irParaInicio(r.nome); }
@@ -373,7 +423,7 @@
     const dataReserva = daGaleria ? dataDoArquivo(arq) : hojeMais(0);
     mostrar('telaLendo');
     reduzirFoto(arq)
-      .then(function (b64) { return api('foto', { codigo: lerCodigo(), imagem: b64 }); })
+      .then(function (b64) { return api('foto', { codigo: lerCodigo(), imagem: b64 }, 30); })
       .then(function (r) {
         if (!r || !r.ok) { mostrar('telaInicio'); document.getElementById('msgInicio').textContent = (r && r.msg) || 'Não deu certo.'; return; }
         if (!r.lido) {
@@ -398,7 +448,16 @@
         if (r.aviso) document.getElementById('msgConferir').textContent = r.aviso;
         mostrar('telaConferir');
       })
-      .catch(function () { mostrar('telaInicio'); document.getElementById('msgInicio').textContent = 'Sem conexão. Tente de novo.'; });
+      .catch(function (e) {
+        mostrar('telaInicio');
+        if (e && e.name === 'AbortError') {
+          // Passou de 30 s: mesma regra de quando não consegue ler
+          botoesFoto(false);
+          document.getElementById('msgInicio').textContent = 'Não consegui ler a foto.';
+        } else {
+          document.getElementById('msgInicio').textContent = 'Sem conexão. Tente de novo.';
+        }
+      });
   }
 
   // ---------- Falar ----------
@@ -443,9 +502,9 @@
     else if (/\.\d{1,2}$/.test(s)) { /* 180.50 -> decimal */ }
     else s = s.replace(/\./g, '');
     let v = parseFloat(s) || 0;
-    // "180 reais e 50 centavos"
+    // "180 reais e 50 centavos", "58 reais e 63", "58 e 63"
     const resto = texto.slice(m.index + m[1].length);
-    const c = /^\s*(?:reais)?\s*e\s*(\d{1,2})\s*centavos/.exec(resto);
+    const c = /^\s*(?:reais)?\s*e\s*(\d{1,2})(?!\d)/.exec(resto);
     if (c && v === Math.floor(v)) v += Number(c[1]) / 100;
     return Math.round(v * 100) / 100;
   }
