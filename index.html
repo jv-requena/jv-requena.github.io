@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — index.html
-  Versão 0.4 (02/12/2026)
+  Versão 0.5 (02/12/2026)
   As telas moram aqui. O Apps Script é só o "motor": recebe pedidos (fetch) e responde em JSON.
   Sem login Google no caminho, então funciona em celular logado em qualquer conta.
   Telas: abrindo -> PIN (só na primeira vez no aparelho) -> início -> falar -> conferir -> pronto.
   Arquivos que acompanham: fundo.jpg, mascote.jpg, manifest.json, icon-192.png, icon-512.png.
+  Mudanças da 0.5: início com 4 botões em 2x2 (Falar, Foto, Galeria, Digitar); Galeria lança foto
+  antiga (se o Gemini não achar a data, usa a data da foto); "reembolso" marca Transferência.
   Mudanças da 0.4: altura das telas pela área visível de verdade (100dvh), para o cartão de baixo
   não ficar escondido atrás da barra do Chrome.
   Mudanças da 0.3: início com 3 botões (Falar, Foto, Digitar); Falar usa o reconhecimento de voz
@@ -84,8 +86,8 @@
   .ok { font-size: 64px; color: #2e7d32; margin: 0; }
 
   /* Início: 3 botões grandes */
-  .tres { display: flex; gap: 10px; margin-top: 8px; }
-  .tres button { flex: 1; padding: 18px 4px 14px; border: 0; border-radius: 16px; background: #1f3b57; color: #fff;
+  .tres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .tres button { padding: 18px 4px 14px; border: 0; border-radius: 16px; background: #1f3b57; color: #fff;
                  font-size: 16px; font-weight: bold; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .tres button .ico { font-size: 34px; line-height: 1; }
   .tres button:disabled { background: #9fb0bf; }
@@ -127,9 +129,11 @@
     <div class="tres">
       <button id="btnFalar"   disabled onclick="ouvir()"><span class="ico">🎤</span>Falar</button>
       <button id="btnFoto"    disabled onclick="document.getElementById('arqFoto').click()"><span class="ico">📷</span>Foto</button>
+      <button id="btnGaleria" disabled onclick="document.getElementById('arqGaleria').click()"><span class="ico">🖼️</span>Galeria</button>
       <button id="btnDigitar" disabled onclick="irParaFalar()"><span class="ico">⌨️</span>Digitar</button>
     </div>
-    <input id="arqFoto" type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoEscolhida(this)">
+    <input id="arqFoto" type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoEscolhida(this, false)">
+    <input id="arqGaleria" type="file" accept="image/*" style="display:none" onchange="fotoEscolhida(this, true)">
     <div id="msgInicio" class="msg"></div>
     <button class="link" onclick="sair()">Sair deste celular</button>
   </div>
@@ -281,7 +285,7 @@
 
   // ---------- Carregar listas da planilha ----------
   function botoesInicio(ligar) {
-    ['btnFalar', 'btnFoto', 'btnDigitar'].forEach(function (id) { document.getElementById(id).disabled = !ligar; });
+    ['btnFalar', 'btnFoto', 'btnGaleria', 'btnDigitar'].forEach(function (id) { document.getElementById(id).disabled = !ligar; });
   }
 
   function carregar() {
@@ -349,10 +353,17 @@
     });
   }
 
-  function fotoEscolhida(input) {
+  function dataDoArquivo(arq) {
+    if (!arq.lastModified) return hojeMais(0);
+    const d = new Date(arq.lastModified);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  function fotoEscolhida(input, daGaleria) {
     const arq = input.files && input.files[0];
     input.value = '';
     if (!arq) return;
+    const dataReserva = daGaleria ? dataDoArquivo(arq) : hojeMais(0);
     mostrar('telaLendo');
     reduzirFoto(arq)
       .then(function (b64) { return api('foto', { codigo: lerCodigo(), imagem: b64 }); })
@@ -366,7 +377,7 @@
           etiqueta: '',                               // sem chute: obriga um toque
           categoria: l.categoria || 'Outros',
           tipo: l.tipo || 'Saída',
-          data: l.data || hojeMais(0)
+          data: l.data || dataReserva
         };
         preencherConferencia(base, l.loja || '');
         if (r.aviso) document.getElementById('msgConferir').textContent = r.aviso;
@@ -441,7 +452,7 @@
 
     let tipo = 'Saída';
     if (/\bfatura\b/.test(t)) tipo = 'Pagamento de fatura';
-    else if (/\b(transferi|transferencia|transferir)\b/.test(t)) tipo = 'Transferência';
+    else if (/\b(transferi|transferencia|transferir|reembolso|reembolsei|reembolsar)\b/.test(t)) tipo = 'Transferência';
     else if (/\b(recebi|recebimento|entrada|entrou|salario|venda|vendas)\b/.test(t)) tipo = 'Entrada';
 
     let data = hojeMais(0);
