@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <!--
   Sob Controle — casca (GitHub Pages: jv-requena.github.io) — pc.html
-  Versão 0.1 (06/12/2026) — tela do PC, fase 1a (Mapa Mestre C9)
+  Versão 0.2 (06/12/2026) — tela do PC, fase 1a (Mapa Mestre C9)
+  Mudanças da 0.2: mascara também qualquer sequência de 8 números ou mais e CPF com pontos (ex.: CPF grudado
+  no nome do favorecido), não só o que vem depois de "Conta:"; área de arrastar não desmonta com a janela estreita.
   Mesma casca, mesmo motor (Apps Script por fetch), mesma planilha e mesmo login (nome + PIN) do celular.
   Passos do mês: 1 Importar extratos · 2 Classificar · 3 Fechar o mês (em breve) · 4 Visão do mês (em breve).
   1 Importar: lê o CSV da conta Nubank (Data, Valor, Identificador, Descrição), aceita vários meses de uma vez,
@@ -74,7 +76,7 @@
   .msg.aviso::before { content: "⚠ "; }
 
   /* Importar */
-  .solta { border: 3px dashed #9fb0bf; border-radius: 16px; background: #fff; padding: 34px; text-align: center; cursor: pointer; }
+  .solta { display: block; border: 3px dashed #9fb0bf; border-radius: 16px; background: #fff; padding: 34px; text-align: center; cursor: pointer; }
   .solta.em { border-color: #1f3b57; background: #f3f7fb; }
   .solta b { font-size: 19px; display: block; margin-bottom: 6px; }
   .bloco { background: #fff; border-radius: 16px; padding: 18px; margin-top: 16px; }
@@ -208,7 +210,7 @@
     <div id="grupos"></div>
   </div>
 
-  <p class="rodape">© 2026 Clauze · Sob Controle PC 0.1 <span id="verMotor"></span></p>
+  <p class="rodape">© 2026 Clauze · Sob Controle PC 0.2 <span id="verMotor"></span></p>
 </main>
 
 <script>
@@ -336,11 +338,13 @@
   }
   function semAcento(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 
-  // Nunca mandar número de conta: "Conta: 89192020-9" vira "Conta: ••••0209"
+  // Nunca mandar número de conta nem documento:
+  //  "Conta: 89192020-9" vira "Conta: ••••0209"; CPF com pontos e qualquer sequência de 8+ números viram "••••" + 4 últimos
   function mascarar(t) {
-    return String(t || '').replace(/(Conta:\s*)([0-9][0-9.\-]*)/gi, function (m, a, n) {
-      const d = n.replace(/\D/g, ''); return a + '••••' + d.slice(-4);
-    });
+    return String(t || '')
+      .replace(/(Conta:\s*)([0-9][0-9.\-]*)/gi, function (m, a, n) { const d = n.replace(/\D/g, ''); return a + '••••' + d.slice(-4); })
+      .replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g, function (m) { return '••••' + m.replace(/\D/g, '').slice(-4); })
+      .replace(/\d{8,}/g, function (m) { return '••••' + m.slice(-4); });
   }
 
   // Quem recebeu ou pagou (para agrupar)
